@@ -1,5 +1,6 @@
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { serviceDate } from './service-date.mjs'
 
@@ -12,9 +13,12 @@ export function zvvResource(catalogue, year) {
   if (url.protocol !== 'https:' || url.hostname !== 'data.stadt-zuerich.ch') throw new Error('Unexpected ZVV source host')
   return url.href
 }
+// Public servers drop out for a minute or two; pause between attempts rather than spending them all at once.
+const RETRY_DELAYS = [15_000, 60_000, 120_000]
 async function request(url, fetchData) {
   let error
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt <= RETRY_DELAYS.length; attempt++) {
+    if (attempt) await delay(RETRY_DELAYS[attempt - 1])
     try {
       const response = await fetchData(url, { signal: AbortSignal.timeout(180_000) })
       if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`)
