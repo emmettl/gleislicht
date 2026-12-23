@@ -21,11 +21,16 @@ jobs:
       - run: npm install --global npm@12.2.2 --ignore-scripts
       - run: npm ci
       - run: echo "DAY=$(TZ=Europe/Zurich date -d '${{ matrix.offset }} day' +%F)" >> "$GITHUB_ENV"
-      - run: node scripts/download-regional-sources.mjs "$RUNNER_TEMP/s" "$DAY"
       - run: |
-          npm run data:regional:days -- --archive "$RUNNER_TEMP/s/swiss-gtfs.zip" --zvv "$RUNNER_TEMP/s/zvv.zip" \
-            --tpg "$RUNNER_TEMP/s/tpg.geojson" --rail "$RUNNER_TEMP/s/rail.xtf" --source-catalogue "$RUNNER_TEMP/s/sources.json" \
-            --lausanne-road-cache "$RUNNER_TEMP/roads/cache.json" --date "$DAY" --output-directory "$RUNNER_TEMP/out"
+          mkdir -p "$RUNNER_TEMP/s"
+          curl -fsSL --retry 3 "https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink" -o "$RUNNER_TEMP/s/swiss-gtfs.zip"
+          curl -fsSL --retry 3 "https://data.geo.admin.ch/ch.bav.schienennetz/schienennetz/schienennetz_2056_de.xtf" -o "$RUNNER_TEMP/s/rail.xtf"
+      - run: |
+          for run in first reused; do
+            echo "== $run"
+            time node scripts/build-lausanne-day.mjs --archive "$RUNNER_TEMP/s/swiss-gtfs.zip" --rail "$RUNNER_TEMP/s/rail.xtf" \
+              --date "$DAY" --output-directory "$RUNNER_TEMP/out" --road-cache "$RUNNER_TEMP/roads/cache.json" --report "$RUNNER_TEMP/roads/report.json"
+          done
       - uses: actions/upload-artifact@v7
         if: always()
-        with: { name: 'regional-${{ matrix.offset }}', path: '${{ runner.temp }}/roads/', retention-days: 2, if-no-files-found: warn }
+        with: { name: 'lausanne-${{ matrix.offset }}', path: '${{ runner.temp }}/roads/', retention-days: 2, if-no-files-found: warn }
