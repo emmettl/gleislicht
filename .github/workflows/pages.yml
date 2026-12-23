@@ -266,6 +266,14 @@ jobs:
         id: sources
         continue-on-error: true
         run: node scripts/download-regional-sources.mjs "$RUNNER_TEMP/regional-sources" "$SERVICE_DATE"
+      # As with PostBus, a cache hit is only a hint: the full audit still decides.
+      - name: Restore automatically verified Lausanne road cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lausanne-road-cache
+          key: lausanne-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/*lausanne*') }}-${{ needs.check.outputs.service_date }}
+          restore-keys: |
+            lausanne-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/*lausanne*') }}-
       - name: Build and validate the selected day’s regional studies
         if: steps.sources.outcome == 'success'
         run: |
@@ -275,6 +283,7 @@ jobs:
             --tpg "$RUNNER_TEMP/regional-sources/tpg.geojson" \
             --rail "$RUNNER_TEMP/regional-sources/rail.xtf" \
             --source-catalogue "$RUNNER_TEMP/regional-sources/sources.json" \
+            --lausanne-road-cache "$RUNNER_TEMP/lausanne-road-cache/cache.json" \
             --date "$SERVICE_DATE" \
             --output-directory "$RUNNER_TEMP/regional-data"
       - name: Retain verified published regions when sources are unavailable

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Called only when the current day's exact patterns fall below the 95% floor.
+# Usage: build-postbus-road-cache.sh WORK_DIRECTORY [GEOFABRIK_REGION...]
 set -euo pipefail
 work=$(cd "$1" && pwd)
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -23,7 +24,10 @@ config="$work/pfaedle/pfaedle.cfg"
 # Geofabrik extracts avoid large recurring requests to public Overpass servers.
 # Filter each region to this timetable's bus network and remove the raw PBF
 # before downloading the next. Native matching still rejects unsupported hops.
-regions=(switzerland alps germany/baden-wuerttemberg france/alsace france/franche-comte france/rhone-alpes)
+regions=("${@:2}")
+if [ ${#regions[@]} -eq 0 ]; then
+  regions=(switzerland alps germany/baden-wuerttemberg france/alsace france/franche-comte france/rhone-alpes)
+fi
 filtered=()
 for region in "${regions[@]}"; do
   name=${region##*/}
@@ -34,9 +38,14 @@ for region in "${regions[@]}"; do
   filtered+=("$work/$name-roads.osm")
   rm "$work/source.osm.pbf"
 done
-"$work/tools/bin/python" "$root/scripts/merge-postbus-osm.py" \
-  --switzerland "${filtered[0]}" --border "${filtered[1]}" --supplement "${filtered[@]:2}" --output "$work/roads.osm.pbf"
+if [ ${#filtered[@]} -eq 1 ]; then
+  roads=${filtered[0]}
+else
+  roads="$work/roads.osm.pbf"
+  "$work/tools/bin/python" "$root/scripts/merge-postbus-osm.py" \
+    --switzerland "${filtered[0]}" --border "${filtered[1]}" --supplement "${filtered[@]:2}" --output "$roads"
+fi
 node "$root/scripts/match-postbus-roads.mjs" --pfaedle "$binary" --config "$config" \
-  --osm "$work/roads.osm.pbf" --feed "$work/feed" --output "$work/matched"
+  --osm "$roads" --feed "$work/feed" --output "$work/matched"
 node "$root/scripts/enrich-postbus-roads.mjs" --import "$work/matched" --cache "$work/candidate-cache.json" \
-  --source "Geofabrik Switzerland, Alps, Baden-Wuerttemberg, Alsace, Franche-Comte and Rhone-Alpes latest extracts retrieved $(date -u +%Y-%m-%d); pfaedle $revision"
+  --source "Geofabrik ${regions[*]} latest extracts retrieved $(date -u +%Y-%m-%d); pfaedle $revision"

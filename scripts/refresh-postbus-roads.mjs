@@ -32,9 +32,9 @@ function run(command, args, timeout = 30 * 60_000) {
   })
 }
 
-export async function buildRoadCache(day, directory) {
+export async function buildRoadCache(day, directory, regions = []) {
   await prepareRoadFeed({ ...day, output: join(directory, 'feed') })
-  await run('bash', [fileURLToPath(new URL('./build-postbus-road-cache.sh', import.meta.url)), directory])
+  await run('bash', [fileURLToPath(new URL('./build-postbus-road-cache.sh', import.meta.url)), directory, ...regions])
   const cache = JSON.parse(await readFile(join(directory, 'candidate-cache.json'), 'utf8'))
   cache.metadata.roadSources = (await readFile(join(directory, 'sources.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
   return cache

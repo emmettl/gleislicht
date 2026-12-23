@@ -67,7 +67,7 @@ export function lausanneRailNetworks(network) {
 export function lausanneRailGroup(train, routes) {
   const route = routes.get(train.routeId)
   assert(route, `Missing source route ${train.routeId}`)
-  if (route.agencyId === '151' && train.category === 'metro' && ['m1', 'm2'].includes(train.route)) return train.route
+  if (route.agencyId === '151' && train.category === 'metro' && /^m[12]$/i.test(train.route)) return train.route.toLowerCase()
   if (train.category === 'metro' || train.category === 'bus') return undefined
   if (route.agencyId === '55') return 'leb'
   if (route.agencyId === '29') return 'mbc'

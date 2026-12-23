@@ -34,7 +34,7 @@ export function lausanneGroup(train, routes, includeMbc = false) {
   if (includeMbc && train.category === 'funicular' && route.agencyId === '344') return 'cossonay-funicular'
   if (train.category === 'bus' && route.agencyId === '151') return 'tl-bus'
   if (includeMbc && train.category === 'bus' && route.agencyId === '764') return 'mbc-bus'
-  if (train.category === 'metro' && route.agencyId === '151' && ['m1', 'm2'].includes(train.route)) return train.route
+  if (train.category === 'metro' && route.agencyId === '151' && /^m[12]$/i.test(train.route)) return train.route.toLowerCase()
   if (RAIL.has(train.category)) return route.agencyId === '55' ? 'leb' : includeMbc && route.agencyId === '29' ? 'mbc-rail' : 'rail'
   return undefined
 }
@@ -106,15 +106,35 @@ export function lausanneTechnicalGate(groups, payload) {
   ]
 }
 
-export async function auditLausanneStudy({ archive, railPath, date, output, busCachePath, busCachePaths = [], snapshotPath, prepareBusFeed = false, includeMbc = false, mbcSnapshotPath, mbcBusCachePaths = MBC_BUS_CACHES }) {
+// Shift whole trips crossing midnight to valid GTFS times for routing.
+function routingTimes(train) {
+  const shift = -Math.floor(Math.min(0, ...train.stops.flatMap(stop => stop.slice(1))) / 86400) * 86400
+  return { ...train, stops: train.stops.map(([i, a, d]) => [i, a + shift, d + shift]) }
+}
+
+function ingest(archive, date, output, args) {
+  const run = spawnSync(process.execPath, ['scripts/ingest-gtfs.mjs', '--archive', archive, '--date', date, '--civil-day', ...args, '--window-start', '00:00', '--window-end', '24:00', '--hub-output', 'none', '--output', output], { stdio: 'inherit' })
+  return run.status
+}
+
+/** Read each timetable scope once; existing snapshots are used unchanged. */
+export function extractLausanneSnapshots({ archive, date, directory, snapshotPath, mbcSnapshotPath, includeMbc = true }) {
+  if (!snapshotPath) {
+    snapshotPath = join(directory, 'raw.json')
+    assert.equal(ingest(archive, date, snapshotPath, ['--modes', 'all', '--bounds', LAUSANNE_BOUNDS, '--local-agencies', '151']), 0, 'Lausanne timetable extraction failed')
+  }
+  if (includeMbc && !mbcSnapshotPath) {
+    mbcSnapshotPath = join(directory, 'mbc.json')
+    assert.equal(ingest(archive, date, mbcSnapshotPath, ['--modes', 'rail,bus,funicular', '--agencies', '29,764,344', '--bounds', '-180,-90,180,90']), 0, 'MBC timetable extraction failed')
+  }
+  return { snapshotPath, mbcSnapshotPath }
+}
+
+export async function auditLausanneStudy({ archive, railPath, date, output, busCachePath, busCachePaths = [], extraBusCaches = [], onBusDay, snapshotPath, prepareBusFeed = false, includeMbc = false, mbcSnapshotPath, mbcBusCachePaths = MBC_BUS_CACHES }) {
   serviceDate(date)
   const workspace = await mkdtemp(join(tmpdir(), 'gleislicht-lausanne-'))
   try {
-    const rawPath = snapshotPath ?? join(workspace, 'raw.json')
-    if (!snapshotPath) {
-      const run = spawnSync(process.execPath, ['scripts/ingest-gtfs.mjs', '--archive', archive, '--date', date, '--civil-day', '--modes', 'all', '--bounds', LAUSANNE_BOUNDS, '--local-agencies', '151', '--window-start', '00:00', '--window-end', '24:00', '--hub-output', 'none', '--output', rawPath], { stdio: 'inherit' })
-      assert.equal(run.status, 0, 'Lausanne timetable extraction failed')
-    }
+    const { snapshotPath: rawPath, mbcSnapshotPath: mbcPath } = extractLausanneSnapshots({ archive, date, directory: workspace, snapshotPath, mbcSnapshotPath, includeMbc })
     let raw = JSON.parse(await readFile(rawPath, 'utf8'))
     const feed = []
     for await (const row of rowsFromArchive(archive, 'feed_info.txt')) feed.push(row)
@@ -127,11 +147,6 @@ export async function auditLausanneStudy({ archive, railPath, date, output, busC
     assert(raw.stops.every(([lon, lat]) => lon >= west && lon <= east && lat >= south && lat <= north), 'Snapshot extends outside the audited Lausanne bounds')
     const routes = new Map()
     for await (const row of rowsFromArchive(archive, 'routes.txt')) routes.set(row.route_id, { agencyId: row.agency_id, name: row.route_short_name, type: Number(row.route_type) })
-    const mbcPath = mbcSnapshotPath ?? join(workspace, 'mbc.json')
-    if (includeMbc && !mbcSnapshotPath) {
-      const run = spawnSync(process.execPath, ['scripts/ingest-gtfs.mjs', '--archive', archive, '--date', date, '--civil-day', '--modes', 'rail,bus,funicular', '--agencies', '29,764,344', '--bounds', '-180,-90,180,90', '--window-start', '00:00', '--window-end', '24:00', '--hub-output', 'none', '--output', mbcPath], { stdio: 'inherit' })
-      assert.equal(run.status, 0, 'MBC timetable extraction failed')
-    }
     const mbc = includeMbc ? JSON.parse(await readFile(mbcPath, 'utf8')) : undefined
     // The compact runtime importer keeps routeId only for buses. Restore rail
     // and métro identity from source trip IDs, never displayed line numbers.
@@ -163,6 +178,8 @@ export async function auditLausanneStudy({ archive, railPath, date, output, busC
     const busTrains = snapshot.trains.filter(train => train.category === 'bus')
     const cachePaths = [...(busCachePath ? [busCachePath] : []), ...busCachePaths, ...(includeMbc ? mbcBusCachePaths : [])]
     const caches = await Promise.all(cachePaths.map(async path => JSON.parse(await readFile(path, 'utf8'))))
+    // Rebuilt caches come last: reviewed paths, including rejections, keep precedence.
+    caches.push(...extraBusCaches)
     const cache = caches.length > 1 ? combineRoadCaches(caches) : caches[0]
     if (cache) {
       assert.equal(cache.metadata.license, 'ODbL-1.0')
@@ -214,10 +231,11 @@ export async function auditLausanneStudy({ archive, railPath, date, output, busC
     await writeFile(join(output, 'lausanne-region-morning.json'), JSON.stringify(morning))
     await writeFile(join(output, 'lausanne-audit.json'), JSON.stringify(report, null, 2) + '\n')
     if (prepareBusFeed) {
-      const routingTimes = train => { const shift = -Math.floor(Math.min(0, ...train.stops.flatMap(stop => stop.slice(1))) / 86400) * 86400; return { ...train, stops: train.stops.map(([i, a, d]) => [i, a + shift, d + shift]) } }
       await prepareRoadFeed({ manifest: snapshot, trains: busTrains.filter(train => routes.get(train.routeId).agencyId === '151').map(routingTimes), output: join(output, 'bus-feed'), agency: LAUSANNE_AGENCY })
-      if (mbc) await prepareRoadFeed({ manifest: snapshot, trains: busTrains.filter(train => routes.get(train.routeId).agencyId === '764').map(train => { const shift = -Math.floor(Math.min(0, ...train.stops.flatMap(stop => stop.slice(1))) / 86400) * 86400; return { ...train, stops: train.stops.map(([i, a, d]) => [i, a + shift, d + shift]) } }), output: join(output, 'mbc-bus-feed'), agency: { id: '764', name: 'Automobiles MBC', url: 'https://mbc.ch', language: 'fr' } })
+      if (mbc) await prepareRoadFeed({ manifest: snapshot, trains: busTrains.filter(train => routes.get(train.routeId).agencyId === '764').map(routingTimes), output: join(output, 'mbc-bus-feed'), agency: { id: '764', name: 'Automobiles MBC', url: 'https://mbc.ch', language: 'fr' } })
     }
+    // The dated bus journeys a caller needs to rebuild their road geometry.
+    onBusDay?.({ manifest: snapshot, trains: busTrains.map(routingTimes) })
     return report
   } finally { await rm(workspace, { recursive: true, force: true }) }
 }

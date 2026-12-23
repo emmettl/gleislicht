@@ -41,7 +41,7 @@ try {
   for (const [id, bounds] of studies) {
     if (process.argv.includes('--study') && arg('study') !== id) continue
     if (id === 'lausanne-region') {
-      await buildLausanneDay({ archive: arg('archive'), railPath: arg('rail'), date, output: staged })
+      await buildLausanneDay({ archive: arg('archive'), railPath: arg('rail'), date, output: staged, reusableCachePath: arg('lausanne-road-cache') })
       continue
     }
     const output = join(workspace, `${id}.json`)
