@@ -1,25 +1,17 @@
 import assert from 'node:assert/strict'
-import { mkdtemp, mkdir, readFile, rename, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, readFile, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, dirname, resolve } from 'node:path'
 import { auditLausanneStudy, extractLausanneSnapshots, LAUSANNE_AGENCY } from './audit-lausanne-study.mjs'
 import { readRegionalDirectory } from './regional-artifacts.mjs'
 import { buildRoadCache } from './refresh-postbus-roads.mjs'
+import { readReusableCaches, saveReusableCaches } from './postbus-reusable-caches.mjs'
 
 const BUS_GROUPS = ['tl-bus', 'mbc-bus']
 
 async function buildLausanneRoadCache(day, directory) {
   // tl and MBC stay inside Switzerland, so no border extracts are needed.
   return buildRoadCache({ ...day, agency: { ...LAUSANNE_AGENCY, name: 'tl and MBC bus patterns' } }, directory, ['switzerland'])
-}
-
-async function readReusableCache(path) {
-  if (!path) return []
-  try { return [JSON.parse(await readFile(path, 'utf8'))] }
-  catch (error) {
-    if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable Lausanne road cache: ${error.message}`)
-    return []
-  }
 }
 
 /** Audit with the reviewed caches first. Route IDs and platforms change with each
@@ -29,7 +21,7 @@ async function readReusableCache(path) {
 export async function auditWithRoadRefresh({ audit, reusableCachePath, workDirectory, build = buildLausanneRoadCache }) {
   let day
   const run = extraBusCaches => audit({ extraBusCaches, onBusDay: value => { day = value } })
-  const reusable = await readReusableCache(reusableCachePath)
+  const reusable = await readReusableCaches(reusableCachePath)
   let report
   try { report = await run(reusable) }
   catch (error) {
@@ -43,11 +35,7 @@ export async function auditWithRoadRefresh({ audit, reusableCachePath, workDirec
   console.log(`Rebuilding Lausanne bus roads: ${report.gate.failures.join('; ')}`)
   const rebuilt = await build(day, workDirectory)
   report = await run([rebuilt])
-  if (report.gate.passed && reusableCachePath) {
-    await mkdir(dirname(resolve(reusableCachePath)), { recursive: true })
-    await writeFile(`${reusableCachePath}.tmp`, JSON.stringify(rebuilt))
-    await rename(`${reusableCachePath}.tmp`, reusableCachePath)
-  }
+  if (report.gate.passed) await saveReusableCaches(reusableCachePath, rebuilt, reusable)
   return report
 }
 

@@ -73,6 +73,40 @@ class RoadDownloadTests(unittest.TestCase):
                         module.download('https://example.test/source', Path(directory) / 'source.pbf', attempts=1)
             self.assertEqual(list(Path(directory).iterdir()), [])
 
+    def test_kept_extract_is_reused_refreshed_and_survives_an_outage(self):
+        url = 'https://example.test/region.osm.pbf'
+        with tempfile.TemporaryDirectory() as directory:
+            cache, target = Path(directory) / 'cache', Path(directory) / 'source.pbf'
+            with patch.object(module, 'download', side_effect=lambda _, path: path.write_bytes(b'first') and self.receipt(b'first')) as fetch:
+                first = module.cached_download(url, target, cache)
+                target.unlink()
+                self.assertEqual(module.cached_download(url, target, cache), first)
+                self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(target.read_bytes(), b'first')
+            month = module.time.time() + 31 * 86400
+            with patch.object(module.time, 'time', return_value=month):
+                with patch.object(module, 'download', side_effect=OSError('offline')):
+                    self.assertEqual(module.cached_download(url, target, cache), first)
+                with patch.object(module, 'download', side_effect=lambda _, path: path.write_bytes(b'second') and self.receipt(b'second')):
+                    self.assertEqual(module.cached_download(url, target, cache)['retrievedAt'], int(month))
+            self.assertEqual(target.read_bytes(), b'second')
+
+    def test_damaged_kept_extract_is_never_used(self):
+        url = 'https://example.test/region.osm.pbf'
+        with tempfile.TemporaryDirectory() as directory:
+            cache, target = Path(directory) / 'cache', Path(directory) / 'source.pbf'
+            with patch.object(module, 'download', side_effect=lambda _, path: path.write_bytes(b'first') and self.receipt(b'first')):
+                module.cached_download(url, target, cache)
+            target.unlink()
+            next(cache.glob('*.pbf')).write_bytes(b'wrong')
+            with patch.object(module, 'download', side_effect=OSError('offline')), self.assertRaises(OSError):
+                module.cached_download(url, target, cache)
+            self.assertFalse(target.exists())
+
+    @staticmethod
+    def receipt(data):
+        return {'bytes': len(data), 'sha256': module.hashlib.sha256(data).hexdigest()}
+
 
 if __name__ == '__main__':
     unittest.main()

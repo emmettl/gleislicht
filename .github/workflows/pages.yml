@@ -178,6 +178,14 @@ jobs:
           restore-keys: |
             postbus-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/merge-postbus-osm.py') }}-
 
+      # Map extracts barely change between days, so keep them even when a run fails.
+      - name: Restore national map extracts
+        uses: actions/cache/restore@v4
+        with:
+          path: .road-sources
+          key: osm-national-v1-none
+          restore-keys: osm-national-v1-
+
       - name: Download current Swiss timetable sources
         id: sources
         continue-on-error: true
@@ -194,6 +202,8 @@ jobs:
         id: timetable
         continue-on-error: true
         if: steps.sources.outcome == 'success'
+        env:
+          ROAD_SOURCE_CACHE: ${{ github.workspace }}/.road-sources
         run: |
           npm run data:gtfs -- \
             --archive "$RUNNER_TEMP/swiss-gtfs.zip" \
@@ -215,6 +225,13 @@ jobs:
             --snapshot public/data/swiss-rail-day-manifest.json \
             --tolerance 160
           npm run data:mountains -- --archive "$RUNNER_TEMP/swiss-gtfs.zip"
+
+      - name: Keep national map extracts for the next run
+        if: ${{ always() && matrix.day == 'today' && hashFiles('.road-sources/*.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .road-sources
+          key: osm-national-v1-${{ hashFiles('.road-sources/*.json') }}
 
       # A downloaded feed is only a candidate until all enrichment/audits pass.
       # Recovery retains source dates; the calendar still rejects stale days.
@@ -274,8 +291,17 @@ jobs:
           key: lausanne-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/*lausanne*') }}-${{ needs.check.outputs.service_date }}
           restore-keys: |
             lausanne-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/*lausanne*') }}-
+      # Map extracts barely change between days, so keep them even when a run fails.
+      - name: Restore Swiss map extracts
+        uses: actions/cache/restore@v4
+        with:
+          path: .road-sources
+          key: osm-switzerland-v1-none
+          restore-keys: osm-switzerland-v1-
       - name: Build and validate the selected day’s regional studies
         if: steps.sources.outcome == 'success'
+        env:
+          ROAD_SOURCE_CACHE: ${{ github.workspace }}/.road-sources
         run: |
           npm run data:regional:days -- \
             --archive "$RUNNER_TEMP/regional-sources/swiss-gtfs.zip" \
@@ -286,6 +312,12 @@ jobs:
             --lausanne-road-cache "$RUNNER_TEMP/lausanne-road-cache/cache.json" \
             --date "$SERVICE_DATE" \
             --output-directory "$RUNNER_TEMP/regional-data"
+      - name: Keep Swiss map extracts for the next run
+        if: ${{ always() && matrix.day == 'today' && hashFiles('.road-sources/*.json') != '' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .road-sources
+          key: osm-switzerland-v1-${{ hashFiles('.road-sources/*.json') }}
       - name: Retain verified published regions when sources are unavailable
         if: steps.sources.outcome == 'failure'
         run: |

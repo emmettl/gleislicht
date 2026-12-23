@@ -13,6 +13,8 @@ jobs:
         offset: [0, 1]
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      ROAD_SOURCE_CACHE: ${{ github.workspace }}/.road-sources
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -34,3 +36,30 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with: { name: 'lausanne-${{ matrix.offset }}', path: '${{ runner.temp }}/roads/', retention-days: 2, if-no-files-found: warn }
+  national:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      ROAD_SOURCE_CACHE: ${{ github.workspace }}/.road-sources
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v7
+        with: { node-version-file: .nvmrc, cache: npm }
+      - run: npm install --global npm@12.2.2 --ignore-scripts
+      - run: npm ci
+      - uses: actions/cache/restore@v4
+        with: { path: .road-sources, key: osm-national-v1-none, restore-keys: osm-national-v1- }
+      - run: |
+          DAY=$(TZ=Europe/Zurich date +%F)
+          curl -fsSL --retry 3 "https://data.opentransportdata.swiss/en/dataset/timetable-2027-gtfs2020/permalink" -o "$RUNNER_TEMP/swiss-gtfs.zip"
+          npm run data:postbus:national -- --archive "$RUNNER_TEMP/swiss-gtfs.zip" --date "$DAY"
+          df -h /
+          node scripts/refresh-postbus-roads.mjs --work-directory "$RUNNER_TEMP/w" --reusable-cache "$RUNNER_TEMP/reuse/cache.json"
+      - run: ls -la .road-sources; df -h /
+        if: always()
+      - uses: actions/cache/save@v4
+        if: ${{ always() && hashFiles('.road-sources/*.json') != '' }}
+        with:
+          path: .road-sources
+          key: osm-national-v1-${{ hashFiles('.road-sources/*.json') }}

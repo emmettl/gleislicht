@@ -32,7 +32,8 @@ filtered=()
 for region in "${regions[@]}"; do
   name=${region##*/}
   echo "Downloading and filtering $region"
-  "$work/tools/bin/python" "$root/scripts/download-postbus-road-source.py" \
+  # CI keeps extracts between runs in ROAD_SOURCE_CACHE, so a slow or failed run still makes progress.
+  "$work/tools/bin/python" "$root/scripts/download-postbus-road-source.py" ${ROAD_SOURCE_CACHE:+--cache "$ROAD_SOURCE_CACHE"} \
     "https://download.geofabrik.de/europe/$region-latest.osm.pbf" "$work/source.osm.pbf" >> "$work/sources.jsonl"
   "$binary" -m bus -c "$config" -i "$work/feed" -x "$work/source.osm.pbf" -X "$work/$name-roads.osm"
   filtered+=("$work/$name-roads.osm")
@@ -48,4 +49,4 @@ fi
 node "$root/scripts/match-postbus-roads.mjs" --pfaedle "$binary" --config "$config" \
   --osm "$roads" --feed "$work/feed" --output "$work/matched"
 node "$root/scripts/enrich-postbus-roads.mjs" --import "$work/matched" --cache "$work/candidate-cache.json" \
-  --source "Geofabrik ${regions[*]} latest extracts retrieved $(date -u +%Y-%m-%d); pfaedle $revision"
+  --source "Geofabrik ${regions[*]} latest extracts, used $(date -u +%Y-%m-%d); pfaedle $revision"

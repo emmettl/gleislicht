@@ -40,7 +40,7 @@ describe('Lausanne road refresh', () => {
     expect((await f.run()).gate.passed).toBe(true)
     expect(f.build).toHaveBeenCalledWith(day, f.root)
     expect(f.audit).toHaveBeenCalledTimes(2)
-    expect(JSON.parse(await readFile(f.reusableCachePath))).toEqual(rebuilt)
+    expect(JSON.parse(await readFile(f.reusableCachePath))).toEqual([rebuilt])
     f.build.mockClear()
     expect((await f.run()).gate.passed).toBe(true)
     expect(f.build).not.toHaveBeenCalled()

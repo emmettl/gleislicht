@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { auditPostbus } from './audit-postbus.mjs'
 import { applyRoadCache, DEFAULT_ROAD_CACHE, enrichPostbusRoads } from './enrich-postbus-roads.mjs'
+import { readReusableCaches, saveReusableCaches } from './postbus-reusable-caches.mjs'
 import { DEFAULT_MANIFEST, prepareRoadFeed, readPostbusDay } from './prepare-postbus-road-feed.mjs'
 
 function run(command, args, timeout = 30 * 60_000) {
@@ -59,13 +60,8 @@ export async function refreshPostbusRoads({
     const day = await readPostbusDay(snapshotPath)
     const staging = join(directory, 'staged')
     const stagedManifest = join(staging, 'postbus-national-day-manifest.json')
-    const candidates = []
-    if (reusableCachePath) {
-      try { candidates.push(['reused', JSON.parse(await readFile(reusableCachePath, 'utf8'))]) }
-      catch (error) {
-        if (error.code !== 'ENOENT') console.warn(`Ignoring unreadable reusable road cache: ${error.message}`)
-      }
-    }
+    const reusable = await readReusableCaches(reusableCachePath)
+    const candidates = reusable.map(cache => ['reused', cache])
     candidates.push(['committed', JSON.parse(await readFile(cachePath, 'utf8'))])
 
     async function stageAndAudit(cache) {
@@ -114,11 +110,7 @@ export async function refreshPostbusRoads({
       await copyFile(from, `${to}.tmp`)
       await rename(`${to}.tmp`, to)
     }
-    if (reusableCachePath && source !== 'reused') {
-      await mkdir(dirname(resolve(reusableCachePath)), { recursive: true })
-      await writeFile(`${reusableCachePath}.tmp`, JSON.stringify(selected))
-      await rename(`${reusableCachePath}.tmp`, reusableCachePath)
-    }
+    if (source !== 'reused') await saveReusableCaches(reusableCachePath, selected, reusable)
     console.log(JSON.stringify({ source, ...report }))
     return { source, ...report }
   } finally {
