@@ -2,9 +2,9 @@ import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { createHash } from 'node:crypto'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { serviceDate } from './service-date.mjs'
-import { downloadTpg, zvvResource } from './download-regional-sources.mjs'
+import { downloadTpg, tpgWithFallback, zvvResource } from './download-regional-sources.mjs'
 import { REGIONAL_IDS, readRegionalArtifacts } from './regional-artifacts.mjs'
 import { restorePublishedRegionalData } from './restore-published-regional-data.mjs'
 import { buildStudySummaries, STUDY_SOURCES } from './build-study-summaries.mjs'
@@ -159,4 +159,19 @@ describe('regional refresh', () => {
       await expect(restorePublishedRegionalData(output, fetchData)).rejects.toThrow('returned 404')
     } finally { await rm(output, { recursive: true, force: true }) }
   }, 30000)
+})
+
+it('uses the last complete TPG copy during an outage, and fails without one', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'tpg-kept-'))
+  const offline = async () => { throw new Error('offline') }
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    await expect(tpgWithFallback(directory, offline)).rejects.toThrow('offline')
+    await tpgWithFallback(directory, async () => Buffer.from('lines'))
+    expect((await tpgWithFallback(directory, offline)).toString()).toBe('lines')
+    await expect(tpgWithFallback(undefined, offline)).rejects.toThrow('offline')
+  } finally {
+    warn.mockRestore()
+    await rm(directory, { recursive: true, force: true })
+  }
 })

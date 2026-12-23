@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from 'node:fs/promises'
+import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
@@ -44,7 +44,24 @@ export async function downloadTpg(fetchData = fetch) {
   if (features.some(feature => !['LineString', 'MultiLineString'].includes(feature.geometry?.type))) throw new Error('Unexpected TPG geometry')
   return Buffer.from(JSON.stringify({ type: 'FeatureCollection', features }))
 }
-export async function downloadRegionalSources(output, date, fetchData = fetch) {
+/** TPG lines change a few times a year, so the last complete copy covers an outage. The build still audits its coverage. */
+export async function tpgWithFallback(keepDirectory, download = downloadTpg) {
+  const kept = keepDirectory && join(keepDirectory, 'tpg-lines.json')
+  try {
+    const bytes = await download()
+    if (kept) {
+      await mkdir(keepDirectory, { recursive: true })
+      await writeFile(kept, bytes)
+    }
+    return bytes
+  } catch (error) {
+    const bytes = kept ? await readFile(kept).catch(() => undefined) : undefined
+    if (!bytes) throw error
+    console.warn(`::warning::TPG geometry is unavailable (${error.message}); using the last complete copy.`)
+    return bytes
+  }
+}
+export async function downloadRegionalSources(output, date, fetchData = fetch, keepDirectory = process.env.ROAD_SOURCE_CACHE) {
   const { timetableYear } = serviceDate(date)
   await mkdir(output, { recursive: true })
   const catalogue = JSON.parse(await request(CATALOGUE, fetchData))
@@ -55,7 +72,7 @@ export async function downloadRegionalSources(output, date, fetchData = fetch) {
   }
   await Promise.all([
     ...Object.entries(sources).map(async ([name, url]) => writeFile(join(output, name), await request(url, fetchData))),
-    downloadTpg(fetchData).then(bytes => writeFile(join(output, 'tpg.geojson'), bytes)),
+    tpgWithFallback(keepDirectory, () => downloadTpg(fetchData)).then(bytes => writeFile(join(output, 'tpg.geojson'), bytes)),
   ])
   await writeFile(join(output, 'sources.json'), JSON.stringify({ ...sources, 'tpg.geojson': TPG }))
   console.log(`Downloaded official regional sources for ${date}`)
