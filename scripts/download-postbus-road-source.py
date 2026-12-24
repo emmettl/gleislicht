@@ -78,7 +78,7 @@ def kept_extract(path, receipt_path):
         return None
 
 
-def cached_download(url, output, cache, max_age_days=30):
+def cached_download(url, output, cache, max_age_days=30, attempts=3):
     """Reuse a kept extract for a month. Roads change slowly, and an older extract beats none when the source is down."""
     directory = Path(cache)
     directory.mkdir(parents=True, exist_ok=True)
@@ -87,12 +87,14 @@ def cached_download(url, output, cache, max_age_days=30):
     receipt = kept_extract(path, receipt_path)
     if receipt is None or time.time() - receipt['retrievedAt'] > max_age_days * 86400:
         try:
-            fresh = {**download(url, path), 'retrievedAt': int(time.time())}
+            fresh = {**download(url, path, attempts=attempts), 'retrievedAt': int(time.time())}
             receipt_path.write_text(json.dumps(fresh))
             receipt = fresh
         except Exception:
             if receipt is None:
                 raise
+    if output is None:
+        return receipt
     target = Path(output)
     target.unlink(missing_ok=True)
     try:
@@ -105,8 +107,12 @@ def cached_download(url, output, cache, max_age_days=30):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('url')
-    parser.add_argument('output')
+    parser.add_argument('output', nargs='?', help='May be left out with --cache, to only keep the extract')
     parser.add_argument('--cache', help='Directory that keeps extracts between runs')
+    parser.add_argument('--attempts', type=int, default=3)
     args = parser.parse_args()
-    receipt = cached_download(args.url, args.output, args.cache) if args.cache else download(args.url, args.output)
+    if not args.output and not args.cache:
+        parser.error('Give an output path, a --cache directory, or both')
+    receipt = (cached_download(args.url, args.output, args.cache, attempts=args.attempts) if args.cache
+               else download(args.url, args.output, attempts=args.attempts))
     print(json.dumps(receipt))

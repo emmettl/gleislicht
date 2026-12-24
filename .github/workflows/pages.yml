@@ -140,8 +140,45 @@ jobs:
         run: |
           printf '\n[Download E2E reports, screenshots and traces](%s)\n' "$REPORT_URL" >> "$GITHUB_STEP_SUMMARY"
 
-  national:
+  # Fetch the PostBus map extracts once for both days. The map server sometimes
+  # refuses one runner, so a second runner fetches whatever the first could not.
+  # Extracts last a month; on most days both only confirm that they are present.
+  road-maps:
     needs: check
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        runner: [first, second]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Restore national map extracts
+        id: kept
+        uses: actions/cache/restore@v4
+        with:
+          path: .road-sources
+          key: osm-national-v1-none
+          restore-keys: osm-national-v1-
+
+      # The timetable build decides whether missing maps matter, so never block it here.
+      - name: Fetch missing map extracts
+        continue-on-error: true
+        timeout-minutes: 45
+        run: scripts/fetch-postbus-road-maps.sh .road-sources
+
+      - name: Keep national map extracts, including a partial set
+        if: ${{ !cancelled() && hashFiles('.road-sources/*.json') != '' && steps.kept.outputs.cache-matched-key != format('osm-national-v1-{0}', hashFiles('.road-sources/*.json')) }}
+        uses: actions/cache/save@v4
+        with:
+          path: .road-sources
+          key: osm-national-v1-${{ hashFiles('.road-sources/*.json') }}
+
+  national:
+    needs: [check, road-maps]
     strategy:
       fail-fast: false
       matrix:
@@ -178,7 +215,6 @@ jobs:
           restore-keys: |
             postbus-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/merge-postbus-osm.py') }}-
 
-      # Map extracts barely change between days, so keep them even when a run fails.
       - name: Restore national map extracts
         uses: actions/cache/restore@v4
         with:
@@ -225,13 +261,6 @@ jobs:
             --snapshot public/data/swiss-rail-day-manifest.json \
             --tolerance 160
           npm run data:mountains -- --archive "$RUNNER_TEMP/swiss-gtfs.zip"
-
-      - name: Keep national map extracts for the next run
-        if: ${{ always() && matrix.day == 'today' && hashFiles('.road-sources/*.json') != '' }}
-        uses: actions/cache/save@v4
-        with:
-          path: .road-sources
-          key: osm-national-v1-${{ hashFiles('.road-sources/*.json') }}
 
       # A downloaded feed is only a candidate until all enrichment/audits pass.
       # Recovery retains source dates; the calendar still rejects stale days.
