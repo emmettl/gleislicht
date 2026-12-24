@@ -1,0 +1,31 @@
+version: 2
+
+# Security fixes arrive as one grouped pull request. Routine version updates are off
+# (limit 0): this repository must match the exact pins in @motionstudies/tooling, so
+# they arrive with a new tooling release instead.
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Zurich
+    open-pull-requests-limit: 0
+    groups:
+      security:
+        applies-to: security-updates
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: '06:00'
+      timezone: Europe/Zurich
+    groups:
+      weekly-actions:
+        patterns: ['*']
+      security-actions:
+        applies-to: security-updates
+        patterns: ['*']
