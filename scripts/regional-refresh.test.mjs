@@ -166,10 +166,12 @@ it('uses the last complete TPG copy during an outage, and fails without one', as
   const offline = async () => { throw new Error('offline') }
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
   try {
-    await expect(tpgWithFallback(directory, offline)).rejects.toThrow('offline')
+    const committed = async () => ({ type: 'FeatureCollection', retainedFrom: '2026-09-04', features: [] })
+    expect(JSON.parse(await tpgWithFallback(directory, offline, committed)).retainedFrom).toBe('2026-09-04')
+    expect(warn).toHaveBeenLastCalledWith(expect.stringContaining('2026-09-04'))
     await tpgWithFallback(directory, async () => Buffer.from('lines'))
-    expect((await tpgWithFallback(directory, offline)).toString()).toBe('lines')
-    await expect(tpgWithFallback(undefined, offline)).rejects.toThrow('offline')
+    expect((await tpgWithFallback(directory, offline, committed)).toString()).toBe('lines')
+    await expect(tpgWithFallback(undefined, offline, async () => { throw new Error('no committed day') })).rejects.toThrow('no committed day')
   } finally {
     warn.mockRestore()
     await rm(directory, { recursive: true, force: true })
