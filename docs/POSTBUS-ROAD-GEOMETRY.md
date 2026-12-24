@@ -105,9 +105,11 @@ Continue with the matching/import commands below and audit every input day after
 
 ## Rebuild the road cache
 
-CI does this itself when a day's exact patterns fall below the 95% floor. It
-keeps the Geofabrik extracts for a month in `ROAD_SOURCE_CACHE`, including after
-a failed run, and uses a kept extract if the source is unavailable. It also keeps
+CI does this itself when a day's exact patterns fall below the 95% floor. A
+shared `road-maps` job first fetches the extracts in
+`scripts/postbus-road-regions.txt` for both days, on a second runner if the server
+refuses the first. It keeps them for a month in `ROAD_SOURCE_CACHE`, including a
+partial set, and uses a kept extract if the source is unavailable. CI also keeps
 the last four rebuilt caches, because weekdays, Saturdays, Sundays and holidays
 use different patterns. The steps below are for a reviewed, committed cache.
 

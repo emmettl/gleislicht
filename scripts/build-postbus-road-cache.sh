@@ -26,7 +26,7 @@ config="$work/pfaedle/pfaedle.cfg"
 # before downloading the next. Native matching still rejects unsupported hops.
 regions=("${@:2}")
 if [ ${#regions[@]} -eq 0 ]; then
-  regions=(switzerland alps germany/baden-wuerttemberg france/alsace france/franche-comte france/rhone-alpes)
+  mapfile -t regions < "$root/scripts/postbus-road-regions.txt"
 fi
 filtered=()
 for region in "${regions[@]}"; do

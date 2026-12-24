@@ -1,0 +1,6 @@
+switzerland
+alps
+germany/baden-wuerttemberg
+france/alsace
+france/franche-comte
+france/rhone-alpes

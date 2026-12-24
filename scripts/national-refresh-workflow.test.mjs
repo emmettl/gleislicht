@@ -34,4 +34,15 @@ describe('national refresh recovery wiring', () => {
     expect(workflow).toContain('needs: [check, national, regional, e2e]')
     expect(workflow).toContain('node scripts/timetable-calendar.mjs public/data "$RUNNER_TEMP/tomorrow-data" "${{ needs.check.outputs.service_date }}"')
   })
+
+  it('shares one set of map extracts between both days and keeps a partial set', () => {
+    const maps = workflow.split('\n  road-maps:\n')[1].split('\n  national:\n')[0]
+    expect(national).toContain('needs: [check, road-maps]')
+    expect(national).not.toContain('actions/cache/save')
+    expect(maps).toContain('max-parallel: 1')
+    expect(maps).toContain('continue-on-error: true')
+    expect(maps).toContain("if: ${{ !cancelled() && hashFiles('.road-sources/*.json') != '' && steps.kept")
+    const restore = source => source.split('- name: Restore national map extracts')[1].split('- name:')[0].match(/ +path:[^]*?restore-keys:.*/)[0]
+    expect(restore(maps)).toBe(restore(national))
+  })
 })
