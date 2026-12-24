@@ -241,3 +241,25 @@ and preservation of previously reviewed geometry.
 
 Hosted publication and freshness are checked separately after this repair is
 pushed; the local audits do not establish a deployed release.
+
+## Automatic road rebuild — 24 December 2026
+
+The 2027 timetable changed every tl and MBC route identity, for example
+`92-1-V-j26-1` to `92-1-V-j27-1`, along with some platforms. No committed
+pattern matched, so bus coverage fell to 0% and the daily publication stopped.
+Reusing the old paths under the new identities gave only 68.0% (tl) and 78.7%
+(MBC). The métro labels also changed from `m1`/`m2` to `M1`/`M2`; both
+spellings are now recognised.
+
+The builder no longer needs a hand-made supplement for each timetable. If the
+only failed gates are bus groups below 95%, it matches that day's exact patterns
+again with the pinned pfaedle revision and a Geofabrik Switzerland extract, then
+repeats the complete audit. Limits, floors and the precedence of the reviewed
+caches are unchanged, and any other failure still stops the build. The last four
+rebuilds are kept between CI runs through `--road-cache`, because weekdays,
+Saturdays, Sundays and holidays use different patterns.
+
+In a [CI rehearsal](https://github.com/emmettl/gleislicht/actions/runs/51460274951)
+for 24 December the rebuild accepted 99.81% of bus segments. All gates passed for
+9,964 journeys, and a second build reused the result without a download. These
+paths are inferred and have not had the visual review the earlier caches had.
