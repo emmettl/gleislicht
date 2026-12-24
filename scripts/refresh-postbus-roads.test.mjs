@@ -44,7 +44,7 @@ describe('automatic PostBus road refresh', () => {
     expect(f.build).not.toHaveBeenCalled()
     expect(f.audit).toHaveBeenCalledOnce()
     expect(f.audit.mock.calls[0][0]).not.toBe(f.options.snapshotPath)
-    expect(JSON.parse(await readFile(f.options.reusableCachePath))).toEqual(f.cache)
+    expect(JSON.parse(await readFile(f.options.reusableCachePath))).toEqual([f.cache])
     expect(await readdir(f.options.workDirectory)).toEqual([])
   })
   it('rebuilds missing patterns from the current complete day, then validates and saves reuse', async () => {
@@ -55,10 +55,22 @@ describe('automatic PostBus road refresh', () => {
     expect(f.build.mock.calls[0][0].manifest.metadata.serviceDate).toBe('2026-09-30')
     expect(f.build.mock.calls[0][0].trains).toHaveLength(1)
     expect(f.audit).toHaveBeenCalledOnce()
-    expect(JSON.parse(await readFile(f.options.reusableCachePath))).toEqual(f.cache)
+    expect(JSON.parse(await readFile(f.options.reusableCachePath))).toEqual([f.cache])
     f.build.mockClear()
     expect((await refreshPostbusRoads(f.options)).source).toBe('reused')
     expect(f.build).not.toHaveBeenCalled()
+  })
+  it('keeps the last few rebuilds, so a weekend does not replace the weekday geometry', async () => {
+    const f = await fixture()
+    const other = { ...f.cache, patterns: {} }
+    await writeFile(f.options.cachePath, JSON.stringify(other))
+    await mkdir(join(f.root, 'reuse'))
+    await writeFile(f.options.reusableCachePath, JSON.stringify([other, f.cache]))
+    expect((await refreshPostbusRoads(f.options)).source).toBe('reused')
+    expect(f.build).not.toHaveBeenCalled()
+    await writeFile(f.options.reusableCachePath, JSON.stringify([other, other, other, other]))
+    expect((await refreshPostbusRoads(f.options)).source).toBe('rebuilt')
+    expect(JSON.parse(await readFile(f.options.reusableCachePath))).toEqual([f.cache, other, other, other])
   })
   it.each(['malformed', 'bad-reference', 'stale-pattern'])('discards a %s reusable cache without weakening validation', async kind => {
     const f = await fixture()

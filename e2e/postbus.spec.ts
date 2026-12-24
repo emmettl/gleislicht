@@ -10,7 +10,8 @@ async function openPostbus(page: Page, isMobile: boolean) {
 test('national PostBus stays lazy, renders the full network and follows the 24-hour clock', async ({ page, isMobile }) => {
   // Keep playback/seek and selection as separate scenarios: software WebGL
   // can exhaust a combined scenario's budget before its final assertions.
-  test.setTimeout(120_000)
+  // Passing CI runs take 66 to 108 seconds, so leave room for a slow machine.
+  test.setTimeout(180_000)
   const errors: string[] = []
   const requests: string[] = []
   page.on('pageerror', error => errors.push(error.message))

@@ -4,7 +4,9 @@ import hashlib
 from datetime import datetime
 import json
 import re
+import os
 from pathlib import Path
+import shutil
 import time
 import urllib.request
 
@@ -60,13 +62,51 @@ def download(url, output, max_bytes=3 * 1024**3, attempts=3, timeout=600):
             partial.unlink(missing_ok=True)
             if attempt == attempts - 1:
                 raise
-            time.sleep(2 ** attempt)
+            time.sleep(30 * 2 ** attempt)
     raise AssertionError('Unreachable')
+
+
+def kept_extract(path, receipt_path):
+    """Return the receipt of an intact kept extract, or None."""
+    try:
+        receipt = json.loads(receipt_path.read_text())
+        if path.stat().st_size != receipt['bytes']:
+            return None
+        with path.open('rb') as file:
+            return receipt if hashlib.file_digest(file, 'sha256').hexdigest() == receipt['sha256'] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def cached_download(url, output, cache, max_age_days=30):
+    """Reuse a kept extract for a month. Roads change slowly, and an older extract beats none when the source is down."""
+    directory = Path(cache)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / (re.sub(r'[^a-z0-9]+', '-', url.lower().split('://', 1)[-1]).strip('-') + '.pbf')
+    receipt_path = path.with_suffix('.json')
+    receipt = kept_extract(path, receipt_path)
+    if receipt is None or time.time() - receipt['retrievedAt'] > max_age_days * 86400:
+        try:
+            fresh = {**download(url, path), 'retrievedAt': int(time.time())}
+            receipt_path.write_text(json.dumps(fresh))
+            receipt = fresh
+        except Exception:
+            if receipt is None:
+                raise
+    target = Path(output)
+    target.unlink(missing_ok=True)
+    try:
+        os.link(path, target)
+    except OSError:
+        shutil.copyfile(path, target)
+    return receipt
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('url')
     parser.add_argument('output')
+    parser.add_argument('--cache', help='Directory that keeps extracts between runs')
     args = parser.parse_args()
-    print(json.dumps(download(args.url, args.output)))
+    receipt = cached_download(args.url, args.output, args.cache) if args.cache else download(args.url, args.output)
+    print(json.dumps(receipt))
