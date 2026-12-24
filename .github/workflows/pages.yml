@@ -167,7 +167,7 @@ jobs:
 
       - name: Restore national map extracts
         id: kept
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .road-sources
           key: osm-national-v1-none
@@ -181,7 +181,7 @@ jobs:
 
       - name: Keep national map extracts, including a partial set
         if: ${{ !cancelled() && hashFiles('.road-sources/*.json') != '' && steps.kept.outputs.cache-matched-key != format('osm-national-v1-{0}', hashFiles('.road-sources/*.json')) }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .road-sources
           key: osm-national-v1-${{ hashFiles('.road-sources/*.json') }}
@@ -217,7 +217,7 @@ jobs:
       # A cache hit is still subjected to exact-pattern matching and the full
       # audit. The date key is bounded; restore older geometry only as a hint.
       - name: Restore automatically verified PostBus road cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/postbus-road-cache
           key: postbus-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/merge-postbus-osm.py') }}-${{ needs.check.outputs.service_date }}
@@ -225,7 +225,7 @@ jobs:
             postbus-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/merge-postbus-osm.py') }}-
 
       - name: Restore national map extracts
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .road-sources
           key: osm-national-v1-none
@@ -319,7 +319,7 @@ jobs:
       - run: npm run check:stack
       # Map extracts and Geneva's lines barely change between days, so keep them even when a run fails.
       - name: Restore Swiss map sources
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: .road-sources
           key: osm-switzerland-v1-none
@@ -332,7 +332,7 @@ jobs:
         run: node scripts/download-regional-sources.mjs "$RUNNER_TEMP/regional-sources" "$SERVICE_DATE"
       # As with PostBus, a cache hit is only a hint: the full audit still decides.
       - name: Restore automatically verified Lausanne road cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/lausanne-road-cache
           key: lausanne-roads-v1-${{ matrix.day }}-${{ hashFiles('scripts/*postbus*', 'scripts/*lausanne*') }}-${{ needs.check.outputs.service_date }}
@@ -354,7 +354,7 @@ jobs:
             --output-directory "$RUNNER_TEMP/regional-data"
       - name: Keep Swiss map sources for the next run
         if: ${{ always() && matrix.day == 'today' && hashFiles('.road-sources/*.json') != '' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v6
         with:
           path: .road-sources
           key: osm-switzerland-v1-${{ hashFiles('.road-sources/*.json') }}
