@@ -24,7 +24,9 @@ const BUDGETS = {
   // The pinned production data measures 419.8 KiB: total 802.7 KiB after
   // alpha.31 (787.0 before). Add the measured ~16 KiB renderer increment
   // to the old 792 KiB ceiling; fixture data alone would hide this cost.
-  total: 808 * 1024,
+  // The 2027 timetable measures 419.5 KiB on 24 December and up to 424.8 KiB
+  // on the winter weekdays sampled, for a total of 813.4 KiB.
+  total: 816 * 1024,
 }
 
 async function gzipSize(filePath) {
