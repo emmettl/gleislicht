@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { serviceDate } from './service-date.mjs'
+import { committedTpgLines } from './tpg-lines-from-committed-day.mjs'
 
 const CATALOGUE = 'https://data.stadt-zuerich.ch/api/3/action/package_show?id=vbz_fahrplandaten_gtfs'
 const TPG = 'https://vector.sitg.ge.ch/arcgis/rest/services/TPG_LIGNES/FeatureServer/0/query'
@@ -44,8 +45,12 @@ export async function downloadTpg(fetchData = fetch) {
   if (features.some(feature => !['LineString', 'MultiLineString'].includes(feature.geometry?.type))) throw new Error('Unexpected TPG geometry')
   return Buffer.from(JSON.stringify({ type: 'FeatureCollection', features }))
 }
-/** TPG lines change a few times a year, so the last complete copy covers an outage. The build still audits its coverage. */
-export async function tpgWithFallback(keepDirectory, download = downloadTpg) {
+/**
+ * TPG lines change a few times a year, so an outage must not hold back every region's timetable.
+ * Use the last complete copy, or else the lines already in the committed Geneva day.
+ * The build still audits how much of the new timetable they cover.
+ */
+export async function tpgWithFallback(keepDirectory, download = downloadTpg, committed = committedTpgLines) {
   const kept = keepDirectory && join(keepDirectory, 'tpg-lines.json')
   try {
     const bytes = await download()
@@ -56,9 +61,13 @@ export async function tpgWithFallback(keepDirectory, download = downloadTpg) {
     return bytes
   } catch (error) {
     const bytes = kept ? await readFile(kept).catch(() => undefined) : undefined
-    if (!bytes) throw error
-    console.warn(`::warning::TPG geometry is unavailable (${error.message}); using the last complete copy.`)
-    return bytes
+    if (bytes) {
+      console.warn(`::warning::TPG geometry is unavailable (${error.message}); using the last complete copy.`)
+      return bytes
+    }
+    const lines = await committed()
+    console.warn(`::warning::TPG geometry is unavailable (${error.message}); using the lines from the committed Geneva day of ${lines.retainedFrom}.`)
+    return Buffer.from(JSON.stringify(lines))
   }
 }
 export async function downloadRegionalSources(output, date, fetchData = fetch, keepDirectory = process.env.ROAD_SOURCE_CACHE) {

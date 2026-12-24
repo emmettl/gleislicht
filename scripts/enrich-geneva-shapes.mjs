@@ -328,6 +328,8 @@ async function main() {
       geometry: {
         publisher: 'Transports publics genevois (TPG) / SITG',
         feedVersion,
+        // Set when SITG was unavailable and the lines came from an earlier aligned day.
+        ...(geojson.retainedFrom ? { retainedFrom: geojson.retainedFrom } : {}),
         sourceUrl: SOURCE_URL,
         model: 'line-specific shortest-path alignment between timetable stops and the official TPG line graph',
         matchedSegments: result.matchedSegments,
