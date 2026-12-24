@@ -26,7 +26,11 @@ jobs:
       timetable_year: ${{ steps.edition.outputs.timetable_year }}
       tomorrow_date: ${{ steps.edition.outputs.tomorrow_date }}
       tomorrow_year: ${{ steps.edition.outputs.tomorrow_year }}
+      browser_suites: ${{ steps.suites.outputs.browser_suites }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -47,6 +51,13 @@ jobs:
       - name: Resolve current Swiss service date
         id: edition
         run: node scripts/service-date.mjs >> "$GITHUB_OUTPUT"
+
+      # A scheduled refresh reuses this commit's iPhone pass instead of waiting for a Mac.
+      - name: Choose browser suites
+        id: suites
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node scripts/browser-suites.mjs >> "$GITHUB_OUTPUT"
 
       - name: Test
         run: npm test
@@ -83,10 +94,7 @@ jobs:
       matrix:
         # Chromium took ~15 minutes versus WebKit's ~6 in run 34226664670.
         # Split individual Chromium tests; keep one WebGL worker per machine.
-        include:
-          - { project: desktop-chromium, browser: chromium, shard: 1, shards: 2, runner: ubuntu-latest }
-          - { project: desktop-chromium, browser: chromium, shard: 2, shards: 2, runner: ubuntu-latest }
-          - { project: iphone-webkit, browser: webkit, shard: 1, shards: 1, runner: macos-26 }
+        include: ${{ fromJSON(needs.check.outputs.browser_suites) }}
     env:
       E2E_SUITE: ${{ matrix.project }}-${{ matrix.shard }}
       E2E_PROJECT: ${{ matrix.project }}
