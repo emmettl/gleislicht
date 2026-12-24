@@ -8,32 +8,54 @@ export const SUITES = [
 ]
 export const suiteName = ({ project, shard, shards }) => `Browser tests (${project}, ${shard}/${shards})`
 
-/** Has GitHub Actions already passed this suite for exactly this commit? */
-export async function passed(suite, { repository, commit, token }, fetchData = fetch) {
+function github({ repository, token }, fetchData) {
+  return async path => {
+    const response = await fetchData(`https://api.github.com/repos/${repository}/${path}`, {
+      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
+      signal: AbortSignal.timeout(30_000),
+    })
+    if (!response.ok) throw new Error(`GitHub returned HTTP ${response.status} for ${path}`)
+    return response.json()
+  }
+}
+
+/** This commit, and the pull request it came from if that ended on exactly the same files. */
+async function identicalCommits(get, commit) {
+  const tree = async sha => (await get(`git/commits/${sha}`)).tree.sha
+  const heads = (await get(`commits/${commit}/pulls`))
+    .filter(pull => pull.merge_commit_sha === commit && pull.merged_at)
+    .map(pull => pull.head.sha)
+  if (!heads.length) return [commit]
+  const files = await tree(commit)
+  const same = await Promise.all(heads.map(async sha => await tree(sha) === files))
+  return [commit, ...heads.filter((_, index) => same[index])]
+}
+
+/** Has GitHub Actions already passed this suite for exactly these files? */
+export async function passed(suite, source, fetchData = fetch) {
+  const get = github(source, fetchData)
   const query = new URLSearchParams({ check_name: suiteName(suite), filter: 'all', per_page: '100' })
-  const response = await fetchData(`https://api.github.com/repos/${repository}/commits/${commit}/check-runs?${query}`, {
-    headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json' },
-    signal: AbortSignal.timeout(30_000),
-  })
-  if (!response.ok) throw new Error(`GitHub checks returned HTTP ${response.status}`)
-  const { check_runs: runs } = await response.json()
-  return runs.some(run => run.name === suiteName(suite) && run.app?.slug === 'github-actions' && run.head_sha === commit && run.conclusion === 'success')
+  for (const commit of await identicalCommits(get, source.commit)) {
+    const { check_runs: runs } = await get(`commits/${commit}/check-runs?${query}`)
+    if (runs.some(run => run.name === suiteName(suite) && run.app?.slug === 'github-actions' && run.head_sha === commit && run.conclusion === 'success')) return true
+  }
+  return false
 }
 
 /**
  * GitHub often has no Mac free within its 15-minute limit, which used to hold back the daily timetables.
- * The suites read committed fixtures, so a scheduled refresh need not repeat a Mac suite this commit has passed.
- * Anything uncertain runs the suite.
+ * The suites read committed fixtures, so there is no need to repeat a Mac suite that these exact files have passed.
+ * Anything uncertain, and any run started by hand, runs the suite.
  */
 export async function suitesToRun(event, hasPassed) {
-  if (event !== 'schedule') return SUITES
+  if (!['schedule', 'push'].includes(event)) return SUITES
   const suites = []
   for (const suite of SUITES) {
     const reusable = suite.runner.startsWith('macos') && await hasPassed(suite).catch(error => {
       console.error(`Running ${suiteName(suite)}: ${error.message}`)
       return false
     })
-    if (reusable) console.error(`${suiteName(suite)} already passed for this commit`)
+    if (reusable) console.error(`${suiteName(suite)} already passed for these files`)
     else suites.push(suite)
   }
   return suites

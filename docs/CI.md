@@ -12,7 +12,7 @@ A final build job waits for the browser shards, combines national and regional a
 
 Each browser runner installs only its own engine and uses one worker. `fullyParallel` is enabled in CI so Playwright splits individual tests across shards, including tests in the large `gleislicht.spec.ts` file. The worker limit still prevents simultaneous software WebGL scenes on one runner. Local runs retain the existing two-worker, file-level behaviour.
 
-GitHub cancels a macOS job that finds no free Mac within 15 minutes, which happened to about half the runs in late December 2026. The browser suites use committed fixtures, so a scheduled refresh skips the iPhone suite when GitHub Actions has already passed it for the same commit (`scripts/browser-suites.mjs`). Pushes always run it, and a commit without a recorded pass keeps trying.
+GitHub cancels a macOS job that finds no free Mac within 15 minutes, which happened to about half the runs in late December 2026. The browser suites use committed fixtures, so a push or scheduled refresh skips the iPhone suite when GitHub Actions has already passed it for exactly the same files: the same commit, or the merged pull request if its final files are identical (`scripts/browser-suites.mjs`). Pull requests always run it, and files without a recorded pass keep trying.
 
 Deployment requires both the live build and **every** selected browser shard to succeed. Browser failures do not cancel sibling shards, so their diagnostics remain available. The live build still downloads current official sources, verifies fallback data if the download fails, prepares the validated realtime calendar, and enforces the final payload and publication gates.
 
