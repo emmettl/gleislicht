@@ -31,6 +31,7 @@ jobs:
     permissions:
       contents: read
       checks: read
+      pull-requests: read
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -52,7 +53,7 @@ jobs:
         id: edition
         run: node scripts/service-date.mjs >> "$GITHUB_OUTPUT"
 
-      # A scheduled refresh reuses this commit's iPhone pass instead of waiting for a Mac.
+      # Reuse an iPhone pass for exactly these files instead of waiting for a Mac.
       - name: Choose browser suites
         id: suites
         env:
